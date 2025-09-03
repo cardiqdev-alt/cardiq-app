@@ -1,0 +1,7 @@
+{
+  "editor.formatOnSave": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "editor.autoClosingTags": "always",
+  "editor.linkedEditing": true,        // auto-renames the matching closing tag
+  "files.eol": "\n"
+}

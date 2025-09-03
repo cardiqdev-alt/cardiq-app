@@ -1,0 +1,627 @@
+import React, { useState } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  Button,
+  Image,
+  ActivityIndicator,
+  TextInput,
+  FlatList,
+  TouchableOpacity,
+  ScrollView,
+  Modal,
+  SafeAreaView,
+  Platform,
+} from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+
+/* ===== Theme (Gray + Orange) ===== */
+const colors = {
+  bg: '#111315',           // app background
+  card: '#1a1d1f',         // cards/panels
+  soft: '#24292d',         // soft surfaces
+  text: '#f3f4f6',         // primary text
+  subtext: '#cbd5e1',      // secondary text
+  border: '#2a2f34',       // borders/dividers
+  accent: '#f97316',       // orange
+  accentBg: 'rgba(249,115,22,0.15)',
+  accentBorder: '#fb923c',
+  muted: '#9ca3af',
+};
+
+export default function App() {
+  const [image, setImage] = useState(null);
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [manualEntry, setManualEntry] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+
+  // Collection of cards added by the user
+  const [collection, setCollection] = useState([]);
+  // Tabs: dashboard | scan | collection | notifications
+  const [activeTab, setActiveTab] = useState('dashboard');
+  // Settings modal
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const pickImage = async () => {
+    try {
+      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permissionResult.granted) {
+        alert('Permission to access media library is required!');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 1,
+        allowsEditing: false,
+      });
+
+      if (!result.canceled) {
+        setImage(result.assets[0].uri);
+        setLoading(true);
+        try {
+          // call your classifier here
+        } catch (e) {
+          console.error(e);
+          alert('Error classifying image');
+        } finally {
+          setLoading(false);
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error selecting image');
+    }
+  };
+
+  const fetchSuggestions = async (text) => {
+    setManualEntry(text);
+    if (!text || text.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+    try {
+      const res = await fetch(`https://api.scryfall.com/cards/autocomplete?q=${encodeURIComponent(text)}`);
+      const json = await res.json();
+      const names = json?.data || [];
+      setSuggestions(names.slice(0, 10).map((name, idx) => ({ id: `${name}-${idx}`, name })));
+    } catch (err) {
+      console.error(err);
+      setSuggestions([]);
+    }
+  };
+
+  const handleManualSubmit = async () => {
+    if (!manualEntry?.trim()) return;
+    try {
+      const res = await fetch(`https://api.scryfall.com/cards/named?fuzzy=${encodeURIComponent(manualEntry.trim())}`);
+      const data = await res.json();
+      if (data?.name) {
+        const price = data?.prices?.usd ? Number(data.prices.usd) : null;
+        const newItem = {
+          id: data.id,
+          name: data.name,
+          set_name: data.set_name,
+          rarity: data.rarity,
+          image: data?.image_uris?.normal ?? data?.image_uris?.large ?? null,
+          quantity: 1,
+          price,
+        };
+        setCollection((prev) => {
+          const exists = prev.find((x) => x.id === newItem.id);
+          if (exists) {
+            return prev.map((x) => (x.id === newItem.id ? { ...x, quantity: x.quantity + 1 } : x));
+          }
+          return [newItem, ...prev];
+        });
+        setManualEntry('');
+        setSuggestions([]);
+      } else {
+        alert('Card not found');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error fetching card');
+    }
+  };
+
+  const removeFromCollection = (id) => {
+    setCollection((prev) => prev.filter((x) => x.id !== id));
+  };
+
+  /* ----- Simple header with app name ----- */
+  const Header = () => (
+    <View style={styles.header}>
+      <Text style={styles.brandDot}>●</Text>
+      <Text style={styles.brand}>CardIQ</Text>
+    </View>
+  );
+
+  return (
+    <View style={styles.container}>
+      <SafeAreaView style={{ flex: 1 }}>
+        <Header />
+
+        {/* Tab bar */}
+        <View style={styles.tabBar}>
+          {[
+            { key: 'dashboard', label: 'Dashboard', emoji: '🧭' },
+            { key: 'scan', label: 'Scanner', emoji: '🖼️' },
+            { key: 'collection', label: 'My Collection', emoji: '📦' },
+            { key: 'notifications', label: 'Notifications', emoji: '🔔' },
+          ].map((t) => (
+            <TouchableOpacity
+              key={t.key}
+              style={[styles.tabButton, activeTab === t.key && styles.activeTab]}
+              onPress={() => setActiveTab(t.key)}
+            >
+              <Text style={[styles.tabButtonText, activeTab === t.key && styles.activeTabText]}>
+                {t.emoji} {t.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* Screens */}
+        {activeTab === 'dashboard' ? (
+          <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Welcome to CardIQ</Text>
+              <Text style={styles.cardSub}>Your AI‑assisted MTG finance hub.</Text>
+              <Text style={styles.cardHint}>Dashboard widgets coming soon.</Text>
+            </View>
+          </ScrollView>
+        ) : activeTab === 'scan' ? (
+          <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
+            <Text style={styles.title}>Card Scanner</Text>
+
+            <TouchableOpacity style={styles.primaryButton} onPress={pickImage}>
+              <Text style={styles.primaryButtonText}>Upload Card</Text>
+            </TouchableOpacity>
+
+            <Text style={styles.orText}>OR</Text>
+
+            <TextInput
+              style={styles.input}
+              placeholder="Enter card name manually"
+              placeholderTextColor={colors.muted}
+              value={manualEntry}
+              onChangeText={fetchSuggestions}
+            />
+            <TouchableOpacity style={styles.secondaryButton} onPress={handleManualSubmit}>
+              <Text style={styles.secondaryButtonText}>Submit Entry</Text>
+            </TouchableOpacity>
+
+            {suggestions.length > 0 && (
+              <View style={styles.suggestionBox}>
+                <FlatList
+                  keyboardShouldPersistTaps="handled"
+                  data={suggestions}
+                  keyExtractor={(item) => item.id}
+                  renderItem={({ item }) => (
+                    <TouchableOpacity
+                      style={styles.suggestionItem}
+                      onPress={() => {
+                        setManualEntry(item.name);
+                        setSuggestions([]);
+                      }}
+                    >
+                      <Text style={{ color: colors.text }}>{item.name}</Text>
+                    </TouchableOpacity>
+                  )}
+                />
+              </View>
+            )}
+
+            {loading && <ActivityIndicator size="large" color={colors.accent} />}
+
+            {image && <Image source={{ uri: image }} style={styles.image} />}
+
+            {result && (
+              <View style={styles.resultBox}>
+                <Text style={styles.resultTitle}>Result</Text>
+                <Text style={{ color: colors.subtext }}>{JSON.stringify(result, null, 2)}</Text>
+              </View>
+            )}
+          </ScrollView>
+        ) : activeTab === 'collection' ? (
+          <ScrollView contentContainerStyle={styles.collectionContainer} keyboardShouldPersistTaps="handled">
+            <Text style={styles.title}>My Collection</Text>
+
+            <View style={styles.summaryBox}>
+              <Text style={styles.summaryText}>Unique cards: {collection.length}</Text>
+              <Text style={styles.summaryText}>
+                Total quantity: {collection.reduce((sum, item) => sum + item.quantity, 0)}
+              </Text>
+              <Text style={styles.summaryText}>
+                Estimated value: $
+                {collection
+                  .reduce((sum, item) => (item.price != null ? sum + item.price * item.quantity : sum), 0)
+                  .toFixed(2)}
+              </Text>
+              {collection.length > 0 && (
+                <Text style={styles.summaryText}>
+                  Top card: {collection.slice().sort((a, b) => b.quantity - a.quantity)[0].name}
+                </Text>
+              )}
+            </View>
+
+            {collection.length === 0 ? (
+              <Text style={styles.emptyText}>Your collection is empty. Add cards from the scanner.</Text>
+            ) : (
+              <FlatList
+                data={collection}
+                keyExtractor={(item) => item.id}
+                renderItem={({ item }) => (
+                  <View style={styles.collectionItem}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.collectionName}>{item.name}</Text>
+                      <Text style={styles.collectionDetail}>
+                        {item.set_name} • {item.rarity?.toUpperCase?.() || item.rarity}
+                      </Text>
+                      <Text style={styles.collectionDetail}>
+                        Qty: {item.quantity}{' '}
+                        {item.price != null ? `• ~$${(item.price * item.quantity).toFixed(2)}` : ''}
+                      </Text>
+                    </View>
+                    <TouchableOpacity style={styles.removeButton} onPress={() => removeFromCollection(item.id)}>
+                      <Text style={{ color: colors.text }}>Remove</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              />
+            )}
+          </ScrollView>
+        ) : (
+          /* Notifications */
+          <ScrollView contentContainerStyle={styles.screenContent}>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Notifications</Text>
+              <Text style={styles.cardHint}>You don’t have any notifications yet.</Text>
+            </View>
+          </ScrollView>
+        )}
+
+        {/* Floating gear */}
+        {!settingsOpen && (
+          <TouchableOpacity
+            onPress={() => setSettingsOpen(true)}
+            style={styles.sideButton}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel="Open settings"
+          >
+            <Text style={styles.sideButtonText}>⚙️</Text>
+          </TouchableOpacity>
+        )}
+
+        {/* Settings Modal */}
+        <Modal visible={settingsOpen} animationType="slide" onRequestClose={() => setSettingsOpen(false)} transparent>
+          <View style={styles.modalOverlay}>
+            <SafeAreaView style={styles.modalCard}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.settingsTitle}>Settings</Text>
+                <TouchableOpacity onPress={() => setSettingsOpen(false)} style={styles.closeButton}>
+                  <Text style={styles.closeButtonText}>Close</Text>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView contentContainerStyle={styles.settingsContainer} keyboardShouldPersistTaps="handled">
+                <View style={styles.settingsItem}>
+                  <Text style={styles.settingsLabel}>Theme</Text>
+                  <Text style={styles.settingsValue}>Gray + Orange</Text>
+                </View>
+                <View style={styles.settingsItem}>
+                  <Text style={styles.settingsLabel}>Price Source</Text>
+                  <Text style={styles.settingsValue}>TCGplayer (placeholder)</Text>
+                </View>
+                <View style={styles.settingsItem}>
+                  <Text style={styles.settingsLabel}>Currency</Text>
+                  <Text style={styles.settingsValue}>USD (placeholder)</Text>
+                </View>
+              </ScrollView>
+            </SafeAreaView>
+          </View>
+        </Modal>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  /* Layout */
+  container: {
+    flex: 1,
+    backgroundColor: colors.bg,
+  },
+
+  /* Header */
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.bg,
+  },
+  brandDot: {
+    color: colors.accent,
+    marginRight: 8,
+    fontSize: 16,
+    transform: [{ translateY: -1 }],
+  },
+  brand: {
+    color: colors.text,
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+
+  /* Tabs */
+  tabBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.bg,
+  },
+  tabButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    backgroundColor: colors.soft,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  activeTab: {
+    backgroundColor: colors.accentBg,
+    borderColor: colors.accentBorder,
+  },
+  tabButtonText: {
+    color: colors.subtext,
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  activeTabText: {
+    color: colors.text,
+  },
+
+  /* Common screen content */
+  screenContent: {
+    alignItems: 'center',
+    padding: 16,
+    paddingBottom: 120,
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: '800',
+    marginBottom: 12,
+    textAlign: 'center',
+    color: colors.text,
+  },
+  orText: {
+    marginVertical: 10,
+    textAlign: 'center',
+    color: colors.subtext,
+  },
+
+  /* Inputs & Buttons */
+  input: {
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    color: colors.text,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    marginBottom: 10,
+    width: '100%',
+  },
+  primaryButton: {
+    backgroundColor: colors.accent,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    alignSelf: 'stretch',
+    alignItems: 'center',
+  },
+  primaryButtonText: {
+    color: '#0b0b0b',
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  secondaryButton: {
+    backgroundColor: colors.soft,
+    borderColor: colors.border,
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    alignSelf: 'stretch',
+    alignItems: 'center',
+  },
+  secondaryButtonText: {
+    color: colors.text,
+    fontWeight: '700',
+  },
+
+  /* Suggestions */
+  suggestionBox: {
+    maxHeight: 160,
+    width: '100%',
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 10,
+    marginBottom: 10,
+    overflow: 'hidden',
+  },
+  suggestionItem: {
+    padding: 12,
+    borderBottomColor: colors.border,
+    borderBottomWidth: 1,
+  },
+
+  /* Images/Results */
+  image: {
+    width: 300,
+    height: 300,
+    marginTop: 20,
+    resizeMode: 'contain',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: '#0b0b0b',
+  },
+  resultBox: {
+    marginTop: 20,
+    padding: 12,
+    backgroundColor: colors.card,
+    borderRadius: 10,
+    width: '100%',
+    borderColor: colors.border,
+    borderWidth: 1,
+  },
+  resultTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    marginBottom: 6,
+    color: colors.text,
+  },
+
+  /* Collection */
+  collectionContainer: {
+    padding: 16,
+    paddingBottom: 120,
+  },
+  summaryBox: {
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  summaryText: {
+    fontSize: 14,
+    marginBottom: 4,
+    color: colors.subtext,
+  },
+  emptyText: {
+    textAlign: 'center',
+    color: colors.subtext,
+  },
+  collectionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.card,
+    padding: 12,
+    marginBottom: 8,
+    borderRadius: 12,
+    borderColor: colors.border,
+    borderWidth: 1,
+  },
+  collectionName: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  collectionDetail: {
+    fontSize: 14,
+    color: colors.subtext,
+  },
+  removeButton: {
+    backgroundColor: colors.accentBg,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    marginLeft: 10,
+    borderColor: colors.accentBorder,
+    borderWidth: 1,
+  },
+
+  /* Floating gear */
+  sideButton: {
+    position: 'absolute',
+    right: 12,
+    bottom: 24,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: colors.accentBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3,
+    elevation: 3,
+  },
+  sideButtonText: { fontSize: 20, color: colors.text },
+
+  /* Modal */
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.25)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: colors.card,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    maxHeight: '85%',
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...Platform.select({
+      android: { elevation: 8 },
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: -2 },
+        shadowOpacity: 0.2,
+        shadowRadius: 8,
+      },
+    }),
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  settingsTitle: { fontSize: 20, fontWeight: '800', color: colors.text },
+  closeButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: colors.accent,
+  },
+  closeButtonText: { color: '#0b0b0b', fontWeight: '800' },
+
+  settingsContainer: {
+    alignItems: 'stretch',
+    justifyContent: 'flex-start',
+    width: '100%',
+    padding: 20,
+    paddingBottom: 40,
+  },
+  settingsItem: {
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  settingsLabel: { fontSize: 14, color: colors.muted, marginBottom: 4 },
+  settingsValue: { fontSize: 16, color: colors.text },
+});
